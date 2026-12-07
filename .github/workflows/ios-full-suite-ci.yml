@@ -1,0 +1,53 @@
+name: iOS full PrimalTests CI (temporary verification)
+
+on:
+  push:
+    branches: [ci/full-suite-verify]
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+      - name: Resolve packages
+        run: xcodebuild -resolvePackageDependencies -project Primal.xcodeproj -scheme Primal
+      - name: Create dummy secrets.plist
+        run: |
+          cat > Primal/secrets.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>BreezApiKey</key>
+            <string>ci-dummy</string>
+            <key>KlipyApiKey</key>
+            <string>ci-dummy</string>
+          </dict>
+          </plist>
+          PLIST
+      - name: Build and test full PrimalTests suite
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+[^(]*" | head -1 | sed 's/ *$//')
+          echo "Using simulator: $DEVICE"
+          xcodebuild test \
+            -project Primal.xcodeproj \
+            -scheme Primal \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -only-testing:PrimalTests \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log | tail -n 150
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
