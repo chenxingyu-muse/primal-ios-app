@@ -2,12 +2,12 @@ name: iOS full PrimalTests CI (temporary verification)
 
 on:
   push:
-    branches: [ci/full-suite-verify]
+    branches: [ci/full-suite-verify-26]
   workflow_dispatch:
 
 jobs:
   build-test:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
