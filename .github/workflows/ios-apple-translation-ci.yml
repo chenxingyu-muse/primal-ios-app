@@ -1,0 +1,73 @@
+name: iOS Apple translation CI (temporary verification)
+
+on:
+  push:
+    branches: [ci/apple-translation-verify]
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+      - name: Resolve packages
+        run: xcodebuild -resolvePackageDependencies -project Primal.xcodeproj -scheme Primal
+      - name: Create dummy secrets.plist
+        run: |
+          cat > Primal/secrets.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>BreezApiKey</key>
+            <string>ci-dummy</string>
+            <key>KlipyApiKey</key>
+            <string>ci-dummy</string>
+          </dict>
+          </plist>
+          PLIST
+      - name: Build and run note-translation tests
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+[^(]*" | head -1 | sed 's/ *$//')
+          echo "Using simulator: $DEVICE"
+          xcodebuild test \
+            -project Primal.xcodeproj \
+            -scheme Primal \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -only-testing:PrimalTests/NoteTranslationMaskingTests \
+            -only-testing:PrimalTests/NoteTranslationRangeTests \
+            -only-testing:PrimalTests/NoteTranslationSettingsTests \
+            -only-testing:PrimalTests/NoteTranslationCacheTests \
+            -only-testing:PrimalTests/LibreTranslateClientTests \
+            -only-testing:PrimalTests/NoteTranslationProviderSelectorTests \
+            -only-testing:PrimalTests/NoteTranslationProviderRunnerTests \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee translation-tests.log | tail -n 200
+      - name: Full PrimalTests suite (known pre-existing NSRangeTests.testOverlaps failure tolerated)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+[^(]*" | head -1 | sed 's/ *$//')
+          xcodebuild test \
+            -project Primal.xcodeproj \
+            -scheme Primal \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -only-testing:PrimalTests \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee full-suite.log | tail -n 200
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            translation-tests.log
+            full-suite.log
